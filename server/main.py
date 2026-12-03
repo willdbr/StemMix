@@ -4,7 +4,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 
 app = FastAPI(title="StemMix API", version="1.0")
-MODEL = os.getenv("STEMMIX_MODEL", "htdemucs")
+MODEL = os.getenv("STEMMIX_MODEL", "htdemucs_6s")
 DEVICE = os.getenv("STEMMIX_DEVICE", "cuda")
 MAX_MB = int(os.getenv("STEMMIX_MAX_MB", "100"))
 
