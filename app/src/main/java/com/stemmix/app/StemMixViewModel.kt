@@ -90,31 +90,53 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
     private fun modelFile(): File {
         val dir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
         val file = File(dir, "htdemucs_6s.safetensors")
-        if (file.exists() && hash(file) == expectedHash) return file
-        file.delete()
-        setProgress(0f, "Baixando modelo de IA (aprox. 55 MB)...")
-        client.newCall(Request.Builder().url(modelUrl).build()).execute().use { response ->
-            check(response.isSuccessful) { "Download do modelo falhou: HTTP " + response.code }
-            val body = response.body ?: error("Resposta vazia ao baixar o modelo.")
-            val total = body.contentLength()
-            body.byteStream().use { input ->
-                file.outputStream().buffered().use { output ->
-                    val buffer = ByteArray(65536); var downloaded = 0L
-                    while (true) {
-                        check(!cancelRequested) { "Processamento cancelado." }
-                        val count = input.read(buffer); if (count < 0) break
-                        output.write(buffer, 0, count); downloaded += count
-                        if (total > 0L) {
-                            val fraction = (downloaded.toFloat() / total).coerceIn(0f, 1f)
-                            setProgress(0.03f + fraction * 0.22f, "Baixando modelo de IA: ${(fraction * 100).toInt()}%")
+        val temporary = File(dir, "htdemucs_6s.safetensors.download")
+
+        // O arquivo definitivo só é alterado depois que o download temporário
+        // termina e passa pela validação SHA-256. Um download interrompido
+        // nunca deixa o modelo válido pela metade.
+        if (file.isFile && file.length() > 0L && hash(file) == expectedHash) {
+            temporary.delete()
+            setProgress(0.26f, "Modelo de IA já está salvo neste aparelho. Carregando...")
+            return file
+        }
+
+        temporary.delete()
+        setProgress(0f, "Baixando modelo de IA pela primeira vez (aprox. 55 MB)...")
+        try {
+            client.newCall(Request.Builder().url(modelUrl).build()).execute().use { response ->
+                check(response.isSuccessful) { "Download do modelo falhou: HTTP " + response.code }
+                val body = response.body ?: error("Resposta vazia ao baixar o modelo.")
+                val total = body.contentLength()
+                body.byteStream().use { input ->
+                    java.io.FileOutputStream(temporary).use { raw ->
+                        raw.buffered().use { output ->
+                            val buffer = ByteArray(65536); var downloaded = 0L
+                            while (true) {
+                                check(!cancelRequested) { "Processamento cancelado." }
+                                val count = input.read(buffer); if (count < 0) break
+                                output.write(buffer, 0, count); downloaded += count
+                                if (total > 0L) {
+                                    val fraction = (downloaded.toFloat() / total).coerceIn(0f, 1f)
+                                    setProgress(0.03f + fraction * 0.22f, "Baixando modelo de IA: ${(fraction * 100).toInt()}%")
+                                }
+                            }
+                            output.flush()
                         }
+                        raw.fd.sync()
                     }
                 }
             }
+            setProgress(0.26f, "Verificando integridade do modelo...")
+            check(temporary.isFile && temporary.length() > 0L && hash(temporary) == expectedHash) {
+                "Falha na verificação do modelo baixado. A cópia anterior foi preservada."
+            }
+            if (file.exists()) check(file.delete()) { "Não foi possível substituir o modelo antigo." }
+            check(temporary.renameTo(file)) { "Não foi possível salvar o modelo no armazenamento permanente." }
+            return file
+        } finally {
+            temporary.delete()
         }
-        setProgress(0.26f, "Verificando integridade do modelo...")
-        if (hash(file) != expectedHash) { file.delete(); error("Falha na verificação do modelo baixado.") }
-        return file
     }
 
     fun separate() = viewModelScope.launch {
