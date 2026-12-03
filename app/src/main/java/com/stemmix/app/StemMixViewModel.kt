@@ -214,6 +214,13 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(stems = updated)
     }
 
+
+    fun restoreAll() {
+        val restored = _state.value.stems.map { it.copy(muted = false) }
+        restored.forEach { stem -> players[stem.name]?.volume = stem.volume }
+        _state.value = _state.value.copy(stems = restored)
+    }
+
     override fun onCleared() {
         players.values.forEach { it.release() }
         players.clear()
