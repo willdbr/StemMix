@@ -24,7 +24,7 @@ import java.util.zip.ZipOutputStream
 import kotlin.math.abs
 import kotlin.math.max
 
-data class Stem(val name: String, val file: File, val volume: Float = 1f, val muted: Boolean = false, val peak: Float = 0f)
+data class Stem(val name: String, val file: File, val volume: Float = 1f, val muted: Boolean = false, val peak: Float = 0f, val pan: Float = 0f, val bass: Float = 0f, val mid: Float = 0f, val treble: Float = 0f, val reverb: Float = 0f, val compression: Float = 0f)
 data class ScreenState(
     val fileName: String = "",
     val selectedUri: Uri? = null,
@@ -248,7 +248,7 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             projectFile.parentFile?.mkdirs()
             val json = JSONObject().put("fileName", s.fileName).put("masterVolume", s.masterVolume)
             val arr = JSONArray()
-            s.stems.forEach { arr.put(JSONObject().put("name",it.name).put("path",it.file.absolutePath).put("volume",it.volume.toDouble()).put("muted",it.muted).put("peak",it.peak.toDouble())) }
+            s.stems.forEach { arr.put(JSONObject().put("name",it.name).put("path",it.file.absolutePath).put("volume",it.volume.toDouble()).put("muted",it.muted).put("peak",it.peak.toDouble()).put("pan",it.pan.toDouble()).put("bass",it.bass.toDouble()).put("mid",it.mid.toDouble()).put("treble",it.treble.toDouble()).put("reverb",it.reverb.toDouble()).put("compression",it.compression.toDouble())) }
             json.put("stems",arr)
             projectFile.writeText(json.toString())
             _state.value = _state.value.copy(projectSaved = true)
@@ -262,7 +262,7 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             val arr = json.getJSONArray("stems")
             val stems = (0 until arr.length()).mapNotNull { i ->
                 val item=arr.getJSONObject(i); val file=File(item.getString("path"))
-                if (!file.exists()) null else Stem(item.getString("name"),file,item.optDouble("volume",1.0).toFloat(),item.optBoolean("muted"),item.optDouble("peak",0.0).toFloat())
+                if (!file.exists()) null else Stem(item.getString("name"),file,item.optDouble("volume",1.0).toFloat(),item.optBoolean("muted"),item.optDouble("peak",0.0).toFloat(),item.optDouble("pan",0.0).toFloat(),item.optDouble("bass",0.0).toFloat(),item.optDouble("mid",0.0).toFloat(),item.optDouble("treble",0.0).toFloat(),item.optDouble("reverb",0.0).toFloat(),item.optDouble("compression",0.0).toFloat())
             }
             if (stems.isNotEmpty()) {
                 loadMixer(stems)
