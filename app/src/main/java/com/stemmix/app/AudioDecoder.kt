@@ -1,5 +1,6 @@
 package com.stemmix.app
 
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -23,7 +24,7 @@ object AudioDecoder {
         codec.configure(fmt, null, null, 0); codec.start()
         var rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         var channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        var encoding = MediaFormat.ENCODING_PCM_16BIT
+        var encoding = AudioFormat.ENCODING_PCM_16BIT
         val info = MediaCodec.BufferInfo()
         var inputDone = false; var outputDone = false
         output.outputStream().buffered().use { out ->
@@ -49,8 +50,8 @@ object AudioDecoder {
                             b.position(info.offset); b.limit(info.offset + info.size)
                             val pcm = b.slice().order(ByteOrder.LITTLE_ENDIAN)
                             val floats = when (encoding) {
-                                MediaFormat.ENCODING_PCM_FLOAT -> FloatArray(pcm.remaining()/4) { pcm.getFloat() }
-                                MediaFormat.ENCODING_PCM_8BIT -> FloatArray(pcm.remaining()) { ((pcm.get().toInt() and 255)-128)/128f }
+                                AudioFormat.ENCODING_PCM_FLOAT -> FloatArray(pcm.remaining()/4) { pcm.getFloat() }
+                                AudioFormat.ENCODING_PCM_8BIT -> FloatArray(pcm.remaining()) { ((pcm.get().toInt() and 255)-128)/128f }
                                 else -> FloatArray(pcm.remaining()/2) { pcm.getShort()/32768f }
                             }
                             val bytes = java.nio.ByteBuffer.allocate(floats.size*4).order(ByteOrder.LITTLE_ENDIAN)
