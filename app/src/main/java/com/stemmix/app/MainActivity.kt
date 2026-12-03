@@ -67,6 +67,7 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
     var presetExpanded by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(vm::selectAudio) }
     val zipExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? -> uri?.let(vm::exportZip) }
+    val mixExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri: Uri? -> uri?.let(vm::exportMix) }
     val stemExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri: Uri? -> uri?.let { exportName?.let { name -> vm.exportStem(name, it) } } }
     val colors = MaterialTheme.colorScheme
 
@@ -158,7 +159,9 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { vm.saveProject() }, modifier = Modifier.weight(1f)) { Text("Salvar projeto") }
-                        Button(onClick = { zipExporter.launch("StemMix-faixas.zip") }, modifier = Modifier.weight(1f)) { Text("Exportar ZIP") }
+                        Button(onClick = { zipExporter.launch("StemMix-faixas.zip") }, modifier = Modifier.weight(1f)) { Text("Exportar faixas") }
+                    }
+                    Button(onClick = { mixExporter.launch("StemMix-mix-final.wav") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Exportar mixagem final · WAV") }
                     }
                 }
             }
@@ -176,6 +179,22 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
                             FilterChip(selected = state.stems.any { it.muted } && !stem.muted, onClick = { vm.solo(stem.name) }, label = { Text("Solo") })
                             Spacer(Modifier.weight(1f))
                             TextButton(onClick = { exportName = stem.name; stemExporter.launch("${stem.name}.wav") }) { Text("Exportar") }
+                        }
+                        var advanced by remember(stem.name) { mutableStateOf(false) }
+                        TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Ocultar efeitos" else "Equalizador e efeitos") }
+                        if (advanced) {
+                            Text("Panorama estéreo", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            Slider(value=stem.pan, onValueChange={ v -> vm.updateStem(stem.name) { it.copy(pan=v) } }, valueRange=-1f..1f)
+                            Text("Graves  ${stem.bass.toInt()} dB", style = MaterialTheme.typography.labelSmall)
+                            Slider(value=stem.bass, onValueChange={ v -> vm.updateStem(stem.name) { it.copy(bass=v) } }, valueRange=-12f..12f)
+                            Text("Médios  ${stem.mid.toInt()} dB", style = MaterialTheme.typography.labelSmall)
+                            Slider(value=stem.mid, onValueChange={ v -> vm.updateStem(stem.name) { it.copy(mid=v) } }, valueRange=-12f..12f)
+                            Text("Agudos  ${stem.treble.toInt()} dB", style = MaterialTheme.typography.labelSmall)
+                            Slider(value=stem.treble, onValueChange={ v -> vm.updateStem(stem.name) { it.copy(treble=v) } }, valueRange=-12f..12f)
+                            Text("Reverb  ${(stem.reverb*100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                            Slider(value=stem.reverb, onValueChange={ v -> vm.updateStem(stem.name) { it.copy(reverb=v) } }, valueRange=0f..0.5f)
+                            Text("Compressão  ${(stem.compression*100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                            Slider(value=stem.compression, onValueChange={ v -> vm.updateStem(stem.name) { it.copy(compression=v) } })
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Pico", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
