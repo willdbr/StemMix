@@ -1,6 +1,5 @@
 package com.stemmix.app
 
-import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,44 +18,48 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme(colorScheme = darkColorScheme()) { StemMixScreen() } }
+        setContent { MaterialTheme(colorScheme=darkColorScheme()) { StemMixScreen() } }
     }
 }
 
 @Composable
 fun StemMixScreen(vm: StemMixViewModel = viewModel()) {
     val state by vm.state.collectAsState()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let { vm.selectAudio(it) }
-    }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("STEMMIX", style = MaterialTheme.typography.headlineLarge)
-        Text("Separe. Controle. Toque junto.", style = MaterialTheme.typography.bodyLarge)
-        OutlinedTextField(value = state.serverUrl, onValueChange = vm::setServer, label = { Text("Endereço do servidor") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-        Button(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth()) { Text(if (state.fileName.isBlank()) "Escolher música do aparelho" else "Arquivo: ${state.fileName}") }
-        Button(onClick = vm::separate, enabled = state.selectedUri != null && !state.loading, modifier = Modifier.fillMaxWidth()) { Text(if (state.loading) "Separando áudio..." else "Separar faixas") }
-        if (state.message.isNotBlank()) Text(state.message, color = MaterialTheme.colorScheme.secondary)
-        if (state.stems.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = vm::play) { Text("▶ Tocar") }
-                OutlinedButton(onClick = vm::pause) { Text("Ⅱ Pausar") }
-                OutlinedButton(onClick = vm::stop) { Text("Parar") }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(vm::selectAudio) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+        Text("STEMMIX",style=MaterialTheme.typography.headlineLarge)
+        Text("Separe. Controle. Toque junto.",style=MaterialTheme.typography.bodyLarge)
+        Text("Processamento direto no celular • funciona offline após baixar o modelo.",style=MaterialTheme.typography.bodySmall)
+        Button(onClick={picker.launch(arrayOf("audio/*"))},modifier=Modifier.fillMaxWidth()) {
+            Text(if(state.fileName.isBlank()) "Escolher música do aparelho" else state.fileName)
+        }
+        Button(onClick=vm::separate,enabled=state.selectedUri!=null && !state.loading,modifier=Modifier.fillMaxWidth()) {
+            Text(if(state.loading) "Processando no aparelho..." else "Separar faixas")
+        }
+        if(state.loading) LinearProgressIndicator(progress={state.progress},modifier=Modifier.fillMaxWidth())
+        Text(state.message,color=MaterialTheme.colorScheme.secondary)
+        if(state.engineInfo.isNotBlank()) Text(state.engineInfo,style=MaterialTheme.typography.bodySmall)
+        if(state.stems.isNotEmpty()) {
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                Button(onClick=vm::play) { Text("▶ Tocar") }
+                OutlinedButton(onClick=vm::pause) { Text("Ⅱ Pausar") }
+                OutlinedButton(onClick=vm::stop) { Text("Parar") }
             }
             state.stems.forEach { stem ->
-                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(stem.name, style = MaterialTheme.typography.titleMedium)
-                        Text("${(stem.volume * 100).toInt()}%")
+                Column(Modifier.fillMaxWidth().padding(vertical=6.dp)) {
+                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                        Text(stem.name,style=MaterialTheme.typography.titleMedium)
+                        Text("${(stem.volume*100).toInt()}%")
                     }
-                    Slider(value = stem.volume, onValueChange = { vm.setVolume(stem.name, it) })
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { vm.toggleMute(stem.name) }) { Text(if (stem.muted) "Ativar" else "Mudo") }
-                        TextButton(onClick = { vm.solo(stem.name) }) { Text("Solo") }
+                    Slider(value=stem.volume,onValueChange={vm.setVolume(stem.name,it)})
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick={vm.toggleMute(stem.name)}) { Text(if(stem.muted) "Ativar" else "Mudo") }
+                        TextButton(onClick={vm.solo(stem.name)}) { Text("Solo") }
                     }
                 }
                 HorizontalDivider()
             }
         }
-        Text("Importe arquivos de áudio que você tem autorização para usar. O processamento acontece no servidor configurado.", style = MaterialTheme.typography.bodySmall)
+        Text("A música é processada localmente. O único download é o modelo de IA, na primeira utilização.",style=MaterialTheme.typography.bodySmall)
     }
 }
