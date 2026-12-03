@@ -18,7 +18,16 @@ import java.io.File
 import java.security.MessageDigest
 
 data class Stem(val name: String, val file: File, val volume: Float = 1f, val muted: Boolean = false)
-data class ScreenState(val fileName: String = "", val selectedUri: Uri? = null, val loading: Boolean = false, val progress: Float = 0f, val message: String = "Importe uma música.", val engineInfo: String = "", val stems: List<Stem> = emptyList())
+data class ScreenState(
+    val fileName: String = "",
+    val selectedUri: Uri? = null,
+    val loading: Boolean = false,
+    val progress: Float = 0f,
+    val progressIndeterminate: Boolean = false,
+    val message: String = "Importe uma música.",
+    val engineInfo: String = "",
+    val stems: List<Stem> = emptyList()
+)
 
 class StemMixViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(ScreenState())
@@ -29,89 +38,184 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
     private val expectedHash = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
 
     fun selectAudio(uri: Uri) {
-        val name = getApplication<Application>().contentResolver.query(uri,null,null,null,null)?.use {
+        val name = getApplication<Application>().contentResolver.query(uri, null, null, null, null)?.use {
             val i = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
             if (it.moveToFirst() && i >= 0) it.getString(i) else "audio"
         } ?: "audio"
-        _state.value = _state.value.copy(selectedUri=uri,fileName=name,message="Arquivo selecionado.")
+        _state.value = _state.value.copy(selectedUri = uri, fileName = name, message = "Arquivo selecionado.")
+    }
+
+    private fun setProgress(value: Float, message: String, indeterminate: Boolean = false) {
+        _state.value = _state.value.copy(
+            progress = value.coerceIn(0f, 1f),
+            progressIndeterminate = indeterminate,
+            message = message
+        )
     }
 
     private fun hash(file: File): String {
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
-            val b=ByteArray(65536)
-            while (true) { val n=input.read(b); if(n<0) break; md.update(b,0,n) }
+            val b = ByteArray(65536)
+            while (true) {
+                val n = input.read(b)
+                if (n < 0) break
+                md.update(b, 0, n)
+            }
         }
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun modelFile(): File {
-        val dir=File(getApplication<Application>().filesDir,"models").apply { mkdirs() }
-        val file=File(dir,"htdemucs_6s.safetensors")
-        if(file.exists() && hash(file)==expectedHash) return file
+        val dir = File(getApplication<Application>().filesDir, "models").apply { mkdirs() }
+        val file = File(dir, "htdemucs_6s.safetensors")
+        if (file.exists() && hash(file) == expectedHash) return file
         file.delete()
-        _state.value=_state.value.copy(message="Baixando modelo Demucs (55 MB), apenas na primeira utilização.")
+        setProgress(0f, "Baixando modelo de IA (aprox. 55 MB)...")
         client.newCall(Request.Builder().url(modelUrl).build()).execute().use { response ->
             check(response.isSuccessful) { "Download do modelo falhou: HTTP " + response.code }
-            val body=response.body ?: error("Resposta vazia ao baixar o modelo.")
-            body.byteStream().use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            val body = response.body ?: error("Resposta vazia ao baixar o modelo.")
+            val total = body.contentLength()
+            body.byteStream().use { input ->
+                file.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var downloaded = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        downloaded += count
+                        if (total > 0L) {
+                            val fraction = (downloaded.toFloat() / total).coerceIn(0f, 1f)
+                            setProgress(0.03f + fraction * 0.22f, "Baixando modelo de IA: ${(fraction * 100).toInt()}%")
+                        }
+                    }
+                }
+            }
         }
-        if(hash(file)!=expectedHash) { file.delete(); error("Falha na verificação do modelo baixado.") }
+        setProgress(0.26f, "Verificando integridade do modelo...")
+        if (hash(file) != expectedHash) {
+            file.delete()
+            error("Falha na verificação do modelo baixado.")
+        }
         return file
     }
 
     fun separate() = viewModelScope.launch {
-        val uri=_state.value.selectedUri ?: return@launch
-        _state.value=_state.value.copy(loading=true,progress=0f,message="Preparando processamento local...")
+        val uri = _state.value.selectedUri ?: return@launch
+        _state.value = _state.value.copy(loading = true, progress = 0f, progressIndeterminate = true, message = "Copiando música para o processamento local...")
         try {
-            val app=getApplication<Application>()
-            val work=File(app.filesDir,"work").apply { deleteRecursively(); mkdirs() }
-            val source=File(work,"input.audio")
+            val app = getApplication<Application>()
+            val work = File(app.filesDir, "work").apply { deleteRecursively(); mkdirs() }
+            val source = File(work, "input.audio")
             withContext(Dispatchers.IO) {
-                app.contentResolver.openInputStream(uri)?.use { input -> source.outputStream().use { input.copyTo(it) } } ?: error("Não foi possível abrir o áudio.")
+                app.contentResolver.openInputStream(uri)?.use { input ->
+                    source.outputStream().use { input.copyTo(it) }
+                } ?: error("Não foi possível abrir o áudio.")
             }
-            val model=withContext(Dispatchers.IO) { modelFile() }
-            _state.value=_state.value.copy(message="Carregando modelo de IA no celular...")
+
+            setProgress(0.02f, "Preparando modelo...")
+            val model = withContext(Dispatchers.IO) { modelFile() }
+            setProgress(0.27f, "Carregando modelo de IA na memória do celular...", true)
             withContext(Dispatchers.Default) { NativeEngine.loadModel(model.absolutePath) }
-            val raw=File(work,"audio.f32")
-            _state.value=_state.value.copy(message="Decodificando áudio...")
-            val decoded=withContext(Dispatchers.IO) { AudioDecoder.decode(source,raw) }
-            val prepared=File(work,"prepared.f32")
-            _state.value=_state.value.copy(message="Preparando áudio...")
-            withContext(Dispatchers.Default) { NativeEngine.prepareInput(raw.absolutePath,decoded.sampleRate,decoded.channels,prepared.absolutePath) }
-            val out=File(app.filesDir,"stems").apply { deleteRecursively(); mkdirs() }
-            _state.value=_state.value.copy(message="Separando seis faixas no aparelho. Isso pode levar alguns minutos.")
-            val memoryClass=(app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass
-            val threads=if(memoryClass>=8192) 2 else 1
-            withContext(Dispatchers.Default) { NativeEngine.separate(prepared.absolutePath,out.absolutePath,threads=threads,gpu=true) }
-            val labels=listOf("vocals" to "Voz","drums" to "Bateria","bass" to "Baixo","guitar" to "Guitarra","piano" to "Piano/Teclado","other" to "Outros")
-            val stems=labels.mapNotNull { pair -> File(out,pair.first+".wav").takeIf { it.exists() }?.let { Stem(pair.second,it) } }
-            check(stems.size==6) { "O processamento não gerou as seis faixas." }
-            players.values.forEach { it.release() }; players.clear()
-            stems.forEach { stem -> players[stem.name]=ExoPlayer.Builder(app).build().apply { setMediaItem(MediaItem.fromUri(Uri.fromFile(stem.file))); prepare() } }
-            _state.value=_state.value.copy(loading=false,progress=1f,stems=stems,message="Separação concluída. As faixas estão salvas no aparelho.",engineInfo=NativeEngine.computeInfo())
-        } catch(e: Exception) {
-            _state.value=_state.value.copy(loading=false,message="Erro: "+(e.message ?: "falha no processamento local"))
+
+            val raw = File(work, "audio.f32")
+            setProgress(0.30f, "Decodificando áudio...", true)
+            val decoded = withContext(Dispatchers.IO) { AudioDecoder.decode(source, raw) }
+
+            val prepared = File(work, "prepared.f32")
+            setProgress(0.34f, "Preparando áudio para separação...")
+            withContext(Dispatchers.Default) {
+                NativeEngine.prepareInput(raw.absolutePath, decoded.sampleRate, decoded.channels, prepared.absolutePath) { fraction, stage ->
+                    val p = 0.34f + fraction.coerceIn(0f, 1f) * 0.08f
+                    setProgress(p, if (stage.isBlank()) "Preparando áudio..." else "Preparando áudio: $stage")
+                    true
+                }
+            }
+
+            val out = File(app.filesDir, "stems").apply { deleteRecursively(); mkdirs() }
+            setProgress(0.42f, "Separando voz e instrumentos no celular...")
+            val memoryClass = (app.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager).memoryClass
+            val threads = if (memoryClass >= 8192) 2 else 1
+            withContext(Dispatchers.Default) {
+                NativeEngine.separate(
+                    prepared.absolutePath,
+                    out.absolutePath,
+                    threads = threads,
+                    gpu = true
+                ) { fraction, stage ->
+                    val p = 0.42f + fraction.coerceIn(0f, 1f) * 0.57f
+                    setProgress(p, if (stage.isBlank()) "Separando faixas..." else "Separando faixas: $stage")
+                    true
+                }
+            }
+
+            val labels = listOf(
+                "vocals" to "Voz",
+                "drums" to "Bateria",
+                "bass" to "Baixo",
+                "guitar" to "Guitarra",
+                "piano" to "Piano/Teclado",
+                "other" to "Outros"
+            )
+            val stems = labels.mapNotNull { pair ->
+                File(out, pair.first + ".wav").takeIf { it.exists() }?.let { Stem(pair.second, it) }
+            }
+            check(stems.size == 6) { "O processamento não gerou as seis faixas." }
+
+            players.values.forEach { it.release() }
+            players.clear()
+            stems.forEach { stem ->
+                players[stem.name] = ExoPlayer.Builder(app).build().apply {
+                    setMediaItem(MediaItem.fromUri(Uri.fromFile(stem.file)))
+                    prepare()
+                }
+            }
+            _state.value = _state.value.copy(
+                loading = false,
+                progress = 1f,
+                progressIndeterminate = false,
+                stems = stems,
+                message = "Separação concluída. As seis faixas estão prontas.",
+                engineInfo = NativeEngine.computeInfo()
+            )
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                loading = false,
+                progressIndeterminate = false,
+                message = "Erro: " + (e.message ?: "falha no processamento local")
+            )
         }
     }
 
     fun play() { players.values.forEach { it.seekTo(0); it.play() } }
     fun pause() { players.values.forEach { it.pause() } }
     fun stop() { players.values.forEach { it.pause(); it.seekTo(0) } }
-    fun setVolume(name:String,value:Float) {
-        players[name]?.volume=value
-        _state.value=_state.value.copy(stems=_state.value.stems.map { if(it.name==name) it.copy(volume=value,muted=false) else it })
+
+    fun setVolume(name: String, value: Float) {
+        players[name]?.volume = value
+        _state.value = _state.value.copy(stems = _state.value.stems.map {
+            if (it.name == name) it.copy(volume = value, muted = false) else it
+        })
     }
-    fun toggleMute(name:String) {
-        val stem=_state.value.stems.firstOrNull { it.name==name } ?: return
-        val muted=!stem.muted
-        players[name]?.volume=if(muted) 0f else stem.volume
-        _state.value=_state.value.copy(stems=_state.value.stems.map { if(it.name==name) it.copy(muted=muted) else it })
+
+    fun toggleMute(name: String) {
+        val stem = _state.value.stems.firstOrNull { it.name == name } ?: return
+        val muted = !stem.muted
+        players[name]?.volume = if (muted) 0f else stem.volume
+        _state.value = _state.value.copy(stems = _state.value.stems.map {
+            if (it.name == name) it.copy(muted = muted) else it
+        })
     }
-    fun solo(name:String) {
-        val updated=_state.value.stems.map { it.copy(muted=it.name!=name) }
-        updated.forEach { players[it.name]?.volume=if(it.name==name) it.volume else 0f }
-        _state.value=_state.value.copy(stems=updated)
+
+    fun solo(name: String) {
+        val updated = _state.value.stems.map { it.copy(muted = it.name != name) }
+        updated.forEach { players[it.name]?.volume = if (it.name == name) it.volume else 0f }
+        _state.value = _state.value.copy(stems = updated)
     }
-    override fun onCleared() { players.values.forEach { it.release() }; players.clear() }
+
+    override fun onCleared() {
+        players.values.forEach { it.release() }
+        players.clear()
+    }
 }
