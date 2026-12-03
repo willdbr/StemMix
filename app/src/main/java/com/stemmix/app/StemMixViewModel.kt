@@ -268,7 +268,7 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             "Bateria isolada" -> mapOf("Voz" to 0f, "Bateria" to 1f, "Baixo" to 0f, "Guitarra" to 0f, "Piano/Teclado" to 0f, "Outros" to 0f)
             else -> emptyMap()
         }
-        _state.value = _state.value.copy(stems = _state.value.stems.map { stem -> stem.copy(volume = values[stem.name] ?: stem.volume, muted = false) })
+        _state.value = _state.value.copy(stems = _state.value.stems.map { stem -> stem.copy(volume = if ((values[stem.name] ?: 1f) > 0f) values[stem.name]!! else stem.volume, muted = (values[stem.name] ?: 1f) == 0f) })
         applyVolumes(); saveProject()
     }
 
