@@ -5,18 +5,13 @@ import android.app.Application
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,10 +45,9 @@ data class ScreenState(
 class StemMixViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(ScreenState())
     val state = _state.asStateFlow()
-    private val players = linkedMapOf<String, ExoPlayer>()
+    private val mixer = MixerEngine { position, ended -> _state.value = _state.value.copy(positionMs = position, playing = !ended) }
     private val client = OkHttpClient()
     @Volatile private var cancelRequested = false
-    private var syncJob: Job? = null
     private val projectFile get() = File(getApplication<Application>().filesDir, "projects/ultimo-projeto.json")
     private val modelUrl = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
     private val expectedHash = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
@@ -174,12 +168,11 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             val labels = listOf("vocals" to "Voz", "drums" to "Bateria", "bass" to "Baixo", "guitar" to "Guitarra", "piano" to "Piano/Teclado", "other" to "Outros")
             val stems = labels.mapNotNull { pair -> File(out, pair.first + ".wav").takeIf { it.exists() }?.let { Stem(pair.second, it, peak = readPeak(it)) } }
             check(stems.size == 6) { "O processamento não gerou as seis faixas." }
-            createPlayers(stems)
-            val duration = players.values.firstOrNull()?.duration?.takeIf { it > 0 } ?: 0L
+            loadMixer(stems)
+            val duration = mixer.durationMs()
             _state.value = _state.value.copy(loading = false, progress = 1f, progressIndeterminate = false, stems = stems, durationMs = duration, positionMs = 0L, playing = false, message = "Separação concluída. As seis faixas estão prontas.", engineInfo = NativeEngine.computeInfo())
             applyVolumes()
             saveProject()
-            startSyncLoop()
         } catch (e: Exception) {
             val cancelled = cancelRequested || e.message?.contains("cancel", true) == true
             _state.value = _state.value.copy(loading = false, progressIndeterminate = false, playing = false, message = if (cancelled) "Processamento cancelado." else "Erro: " + (e.message ?: "falha no processamento local"))
@@ -195,44 +188,11 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
         }
     }.getOrDefault(0f)
 
-    private fun createPlayers(stems: List<Stem>) {
-        players.values.forEach { it.release() }; players.clear()
-        stems.forEach { stem -> players[stem.name] = ExoPlayer.Builder(getApplication()).build().apply { setMediaItem(MediaItem.fromUri(Uri.fromFile(stem.file))); prepare() } }
-    }
-
-    fun play() {
-        val list = players.values.toList(); if (list.isEmpty()) return
-        val pos = _state.value.positionMs
-        list.forEach { it.seekTo(pos) }
-        list.forEach { it.playWhenReady = true }
-        _state.value = _state.value.copy(playing = true)
-        startSyncLoop()
-    }
-    fun pause() { players.values.forEach { it.pause() }; _state.value = _state.value.copy(playing = false, positionMs = players.values.firstOrNull()?.currentPosition ?: _state.value.positionMs) }
-    fun stop() { players.values.forEach { it.pause(); it.seekTo(0) }; _state.value = _state.value.copy(playing = false, positionMs = 0L) }
-
-    private fun startSyncLoop() {
-        syncJob?.cancel()
-        syncJob = viewModelScope.launch {
-        while (_state.value.playing && players.isNotEmpty()) {
-            val list = players.values.toList()
-            val master = list.first()
-            val target = master.currentPosition
-            list.drop(1).forEach { p -> if (abs(p.currentPosition - target) > 45L) p.seekTo(target) }
-            val duration = list.minOfOrNull { if (it.duration > 0) it.duration else Long.MAX_VALUE }?.takeIf { it != Long.MAX_VALUE } ?: _state.value.durationMs
-            _state.value = _state.value.copy(positionMs = target.coerceAtLeast(0L), durationMs = duration)
-            if (duration > 0 && target >= duration) { pause(); break }
-            delay(250)
-        }
-        }
-    }
-
-    fun seekTo(position: Long) {
-        val maxDuration = _state.value.durationMs
-        val safe = position.coerceIn(0L, if (maxDuration > 0) maxDuration else Long.MAX_VALUE)
-        players.values.forEach { it.seekTo(safe) }
-        _state.value = _state.value.copy(positionMs = safe)
-    }
+    private fun loadMixer(stems: List<Stem>) { mixer.load(stems.map { it.name to it.file }) }
+    fun play() { if (_state.value.stems.isEmpty()) return; mixer.play(); _state.value = _state.value.copy(playing = true) }
+    fun pause() { mixer.pause(); _state.value = _state.value.copy(playing = false, positionMs = mixer.positionMs()) }
+    fun stop() { mixer.stop(); _state.value = _state.value.copy(playing = false, positionMs = 0L) }
+    fun seekTo(position: Long) { mixer.seek(position); _state.value = _state.value.copy(positionMs = mixer.positionMs()) }
 
     fun setMasterVolume(value: Float) {
         val v = value.coerceIn(0f,1f)
@@ -241,7 +201,8 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
     }
     private fun applyVolumes() {
         val s = _state.value
-        s.stems.forEach { players[it.name]?.volume = if (it.muted) 0f else it.volume * s.masterVolume }
+        mixer.setMaster(s.masterVolume)
+        s.stems.forEach { stem -> mixer.setControls(stem.name, MixerEngine.Controls(gain=stem.volume, pan=stem.pan, bass=stem.bass, mid=stem.mid, treble=stem.treble, reverb=stem.reverb, compression=stem.compression, muted=stem.muted)) }
     }
     fun setVolume(name: String, value: Float) {
         _state.value = _state.value.copy(stems = _state.value.stems.map { if (it.name == name) it.copy(volume = value, muted = false) else it })
@@ -271,6 +232,8 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(stems = _state.value.stems.map { stem -> val level = values[stem.name]; stem.copy(volume = if (level == null || level == 0f) stem.volume else level, muted = level == 0f) })
         applyVolumes(); saveProject()
     }
+
+    fun updateStem(name: String, transform: (Stem) -> Stem) { _state.value = _state.value.copy(stems = _state.value.stems.map { if (it.name == name) transform(it) else it }); applyVolumes(); saveProject() }
 
     fun cancelProcessing() {
         if (!_state.value.loading) return
@@ -302,10 +265,9 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
                 if (!file.exists()) null else Stem(item.getString("name"),file,item.optDouble("volume",1.0).toFloat(),item.optBoolean("muted"),item.optDouble("peak",0.0).toFloat())
             }
             if (stems.isNotEmpty()) {
-                createPlayers(stems)
-                _state.value = _state.value.copy(fileName=json.optString("fileName","Projeto salvo"),stems=stems,masterVolume=json.optDouble("masterVolume",1.0).toFloat(),durationMs=players.values.firstOrNull()?.duration?.takeIf{it>0}?:0L,message="Último projeto restaurado.",projectSaved=true)
+                loadMixer(stems)
+                _state.value = _state.value.copy(fileName=json.optString("fileName","Projeto salvo"),stems=stems,masterVolume=json.optDouble("masterVolume",1.0).toFloat(),durationMs=mixer.durationMs(),message="Último projeto restaurado.",projectSaved=true)
                 applyVolumes()
-                startSyncLoop()
             }
         }
     }
@@ -335,5 +297,13 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { _state.value=_state.value.copy(message="Falha ao exportar $name: ${it.message}") }
     }
 
-    override fun onCleared() { syncJob?.cancel(); players.values.forEach { it.release() }; players.clear() }
+    fun exportMix(uri: Uri) = viewModelScope.launch(Dispatchers.IO) {
+        val app=getApplication<Application>(); val temp=File(app.cacheDir,"StemMix-mix-final.wav")
+        try {
+            mixer.exportWav(temp) { p -> _state.value = _state.value.copy(message="Renderizando mixagem: ${(p*100).toInt()}%") }
+            app.contentResolver.openOutputStream(uri)?.use { out -> temp.inputStream().use { it.copyTo(out) } } ?: error("Não foi possível salvar.")
+            _state.value = _state.value.copy(message="Mixagem final exportada em WAV.")
+        } catch(e:Exception) { _state.value = _state.value.copy(message="Falha ao exportar mixagem: ${e.message}") } finally { temp.delete() }
+    }
+    override fun onCleared() { mixer.release() }
 }
