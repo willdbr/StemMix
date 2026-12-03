@@ -162,7 +162,6 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
                         Button(onClick = { zipExporter.launch("StemMix-faixas.zip") }, modifier = Modifier.weight(1f)) { Text("Exportar faixas") }
                     }
                     Button(onClick = { mixExporter.launch("StemMix-mix-final.wav") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Exportar mixagem final · WAV") }
-                    }
                 }
             }
 
