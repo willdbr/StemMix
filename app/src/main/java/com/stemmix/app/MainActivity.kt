@@ -17,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,31 +41,19 @@ class MainActivity : ComponentActivity() {
 fun StemMixApp(vm: StemMixViewModel = viewModel()) {
     var darkMode by rememberSaveable { mutableStateOf(true) }
     val colors = if (darkMode) darkColorScheme(
-        primary = Gold,
-        onPrimary = Ink,
-        secondary = Gold,
-        background = Ink,
-        onBackground = Color(0xFFF4F5F7),
-        surface = Panel,
-        onSurface = Color(0xFFF4F5F7),
-        surfaceVariant = Color(0xFF252B35),
-        onSurfaceVariant = Color(0xFFB8C0CC),
+        primary = Gold, onPrimary = Ink, secondary = Gold, background = Ink,
+        onBackground = Color(0xFFF4F5F7), surface = Panel, onSurface = Color(0xFFF4F5F7),
+        surfaceVariant = Color(0xFF252B35), onSurfaceVariant = Color(0xFFB8C0CC),
         outline = Color(0xFF454D59)
     ) else lightColorScheme(
-        primary = Navy,
-        onPrimary = Color.White,
-        secondary = Color(0xFF9A762C),
-        background = LightBg,
-        onBackground = Color(0xFF111827),
-        surface = LightPanel,
-        onSurface = Color(0xFF111827),
-        surfaceVariant = Color(0xFFE5E9EF),
-        onSurfaceVariant = Color(0xFF536071),
-        outline = Color(0xFFD0D6DF)
+        primary = Navy, onPrimary = Color.White, secondary = Color(0xFF9A762C),
+        background = LightBg, onBackground = Color(0xFF111827), surface = LightPanel,
+        onSurface = Color(0xFF111827), surfaceVariant = Color(0xFFE5E9EF),
+        onSurfaceVariant = Color(0xFF536071), outline = Color(0xFFD0D6DF)
     )
     MaterialTheme(colorScheme = colors) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            StemMixScreen(vm = vm, darkMode = darkMode, onDarkModeChange = { darkMode = it })
+            StemMixScreen(vm, darkMode) { darkMode = it }
         }
     }
 }
@@ -72,10 +61,15 @@ fun StemMixApp(vm: StemMixViewModel = viewModel()) {
 @Composable
 fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Boolean) -> Unit) {
     val state by vm.state.collectAsState()
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        uri?.let(vm::selectAudio)
-    }
+    val view = LocalView.current
+    SideEffect { view.keepScreenOn = state.loading }
+    var exportName by remember { mutableStateOf<String?>(null) }
+    var presetExpanded by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(vm::selectAudio) }
+    val zipExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? -> uri?.let(vm::exportZip) }
+    val stemExporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri: Uri? -> uri?.let { exportName?.let { name -> vm.exportStem(name, it) } } }
     val colors = MaterialTheme.colorScheme
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).background(colors.background).padding(horizontal = 20.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -94,7 +88,6 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
                 }
             }
         }
-
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Sua música. Suas faixas.", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text("Separe instrumentos e controle cada elemento da mixagem.", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
@@ -104,15 +97,9 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("PROJETO", style = MaterialTheme.typography.labelSmall, color = colors.secondary, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                 Text(if (state.fileName.isBlank()) "Nenhuma música selecionada" else state.fileName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                    Text("＋  Escolher música do aparelho")
-                }
-                Button(
-                    onClick = vm::separate,
-                    enabled = state.selectedUri != null && !state.loading,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
+                if (state.audioInfo.isNotBlank()) Text(state.audioInfo, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                OutlinedButton(onClick = { picker.launch(arrayOf("audio/*")) }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) { Text("＋  Escolher música do aparelho") }
+                Button(onClick = vm::separate, enabled = state.selectedUri != null && !state.loading, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
                     Text(if (state.loading) "PROCESSANDO..." else "SEPARAR FAIXAS", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 }
                 if (state.loading) {
@@ -123,10 +110,9 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
                         }
                         if (state.progressIndeterminate) LinearProgressIndicator(Modifier.fillMaxWidth())
                         else LinearProgressIndicator(progress = { state.progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        OutlinedButton(onClick = vm::cancelProcessing, modifier = Modifier.fillMaxWidth()) { Text("Cancelar processamento") }
                     }
-                } else {
-                    Text(state.message, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                }
+                } else Text(state.message, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }
 
@@ -134,31 +120,69 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column {
                     Text("MIXER", style = MaterialTheme.typography.labelSmall, color = colors.secondary, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-                    Text("Suas 6 faixas", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Suas ${state.stems.size} faixas", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
                 TextButton(onClick = vm::restoreAll) { Text("↺ Restaurar todas") }
             }
+
             Card(colors = CardDefaults.cardColors(containerColor = colors.surface), shape = RoundedCornerShape(20.dp)) {
-                Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = vm::play, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("▶  Tocar") }
-                    OutlinedButton(onClick = vm::pause, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Ⅱ  Pausar") }
-                    OutlinedButton(onClick = vm::stop, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("■  Parar") }
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("TRANSPORTE", style = MaterialTheme.typography.labelSmall, color = colors.secondary, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = vm::play, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("▶ Tocar") }
+                        OutlinedButton(onClick = vm::pause, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("Ⅱ Pausar") }
+                        OutlinedButton(onClick = vm::stop, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp)) { Text("■ Parar") }
+                    }
+                    Slider(
+                        value = if (state.durationMs > 0) state.positionMs.coerceIn(0,state.durationMs).toFloat() / state.durationMs else 0f,
+                        onValueChange = { if (state.durationMs > 0) vm.seekTo((it * state.durationMs).toLong()) },
+                        enabled = state.durationMs > 0
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatClock(state.positionMs), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                        Text(formatClock(state.durationMs), style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                    HorizontalDivider(color = colors.outline)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("MASTER", fontWeight = FontWeight.Bold, color = colors.secondary)
+                        Text("${(state.masterVolume * 100).toInt()}%", fontWeight = FontWeight.Bold)
+                    }
+                    Slider(value = state.masterVolume, onValueChange = vm::setMasterVolume)
+                    Box {
+                        OutlinedButton(onClick = { presetExpanded = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Aplicar preset de mixagem  ▾") }
+                        DropdownMenu(expanded = presetExpanded, onDismissRequest = { presetExpanded = false }) {
+                            listOf("Voz em destaque", "Instrumental", "Karaokê", "Bateria isolada").forEach { preset ->
+                                DropdownMenuItem(text = { Text(preset) }, onClick = { vm.applyPreset(preset); presetExpanded = false })
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { vm.saveProject() }, modifier = Modifier.weight(1f)) { Text("Salvar projeto") }
+                        Button(onClick = { zipExporter.launch("StemMix-faixas.zip") }, modifier = Modifier.weight(1f)) { Text("Exportar ZIP") }
+                    }
                 }
             }
+
             state.stems.forEach { stem ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = colors.surface),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
+                Card(colors = CardDefaults.cardColors(containerColor = colors.surface), shape = RoundedCornerShape(18.dp)) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(stem.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                             Text("${(stem.volume * 100).toInt()}%", color = colors.secondary, fontWeight = FontWeight.Bold)
                         }
                         Slider(value = stem.volume, onValueChange = { vm.setVolume(stem.name, it) })
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             FilterChip(selected = stem.muted, onClick = { vm.toggleMute(stem.name) }, label = { Text(if (stem.muted) "Mudo" else "Som ativo") })
                             FilterChip(selected = state.stems.any { it.muted } && !stem.muted, onClick = { vm.solo(stem.name) }, label = { Text("Solo") })
+                            Spacer(Modifier.weight(1f))
+                            TextButton(onClick = { exportName = stem.name; stemExporter.launch("${stem.name}.wav") }) { Text("Exportar") }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Pico", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                            Spacer(Modifier.width(8.dp))
+                            LinearProgressIndicator(progress = { stem.peak }, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(8.dp))
+                            Text("${(stem.peak * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                         }
                     }
                 }
@@ -170,3 +194,5 @@ fun StemMixScreen(vm: StemMixViewModel, darkMode: Boolean, onDarkModeChange: (Bo
         Spacer(Modifier.height(12.dp))
     }
 }
+
+private fun formatClock(ms: Long): String = "%d:%02d".format(ms / 60000, (ms / 1000) % 60)
