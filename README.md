@@ -1,22 +1,29 @@
 # StemMix
 
-Aplicativo Android para músicos estudarem músicas separando o áudio em stems independentes: voz, bateria, baixo e outros instrumentos.
+Aplicativo Android para músicos estudarem músicas separando o áudio em seis faixas independentes: voz, bateria, baixo, guitarra, piano e outros.
 
-## Fluxo
-1. Importe um arquivo de áudio do aparelho (não há integração com YouTube ou download de streaming).
-2. O app envia o arquivo para o servidor StemMix configurado.
-3. O servidor usa Demucs para separar os stems.
-4. O app reproduz as faixas sincronizadas, com volume individual, mute e solo.
+## Processamento local (offline)
 
-## Arquitetura
-- `app/`: Android nativo em Kotlin + Jetpack Compose + Media3.
-- `server/`: API FastAPI + Demucs + FFmpeg.
-- `.github/workflows/android.yml`: compila APK de debug e publica como artefato do GitHub Actions.
+- Importe arquivos de áudio do aparelho (MP3, WAV e formatos decodificados pelo Android).
+- Na primeira utilização, o app baixa o modelo oficial Demucs v4.1.0 (55 MB) e valida seu SHA-256.
+- O modelo fica salvo no aparelho. Depois do primeiro download, a separação funciona sem internet e sem servidor.
+- A separação roda em C++ no próprio Android, usando CPU e GPU Vulkan quando compatível.
+- As seis faixas são salvas localmente e podem ser mixadas com volume individual, mute e solo.
 
-## Backend
-Consulte `server/README.md`. Requer Python 3.10+, FFmpeg e PyTorch. GPU NVIDIA é recomendada; CPU também pode funcionar, mas é mais lenta.
+## Requisitos
 
-Configure o endereço do servidor no app (ex.: `http://192.168.0.10:8000`). O backend deve ser acessível pelo celular. Em produção, use HTTPS e autenticação.
+- Android 10 ou superior (API 29+).
+- Aparelho ARM64. Mais memória livre melhora a velocidade e estabilidade.
+- A separação é pesada: aparelhos com pouca RAM podem demorar ou não conseguir processar músicas longas. O app usa um segmento por vez como configuração conservadora.
 
-## Privacidade e direitos
-O áudio escolhido é enviado ao servidor configurado para processamento. Use somente arquivos que você possui ou tem autorização para processar. O StemMix não baixa músicas do YouTube nem de serviços de streaming.
+## Build
+
+Execute `bash scripts/prepare-native.sh` para obter o motor nativo e o submódulo Eigen. Depois compile com Android NDK 27.2.12479018 e CMake 3.22.1. O GitHub Actions executa essa preparação automaticamente e publica o APK de debug como artefato.
+
+## Privacidade
+
+O áudio permanece no aparelho. O app não envia músicas para servidores e não integra com YouTube ou serviços de streaming. A conexão é usada apenas para baixar o modelo na primeira execução (ou quando o usuário pedir atualização).
+
+## Licenças
+
+O motor nativo e os pesos Demucs são MIT. Eigen é MPL-2.0. Consulte os repositórios originais para os avisos completos.
