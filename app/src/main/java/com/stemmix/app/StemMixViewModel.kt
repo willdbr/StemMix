@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -52,6 +53,7 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
     private val players = linkedMapOf<String, ExoPlayer>()
     private val client = OkHttpClient()
     @Volatile private var cancelRequested = false
+    private var syncJob: Job? = null
     private val projectFile get() = File(getApplication<Application>().filesDir, "projects/ultimo-projeto.json")
     private val modelUrl = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
     private val expectedHash = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
@@ -175,6 +177,7 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             createPlayers(stems)
             val duration = players.values.firstOrNull()?.duration?.takeIf { it > 0 } ?: 0L
             _state.value = _state.value.copy(loading = false, progress = 1f, progressIndeterminate = false, stems = stems, durationMs = duration, positionMs = 0L, playing = false, message = "Separação concluída. As seis faixas estão prontas.", engineInfo = NativeEngine.computeInfo())
+            applyVolumes()
             saveProject()
             startSyncLoop()
         } catch (e: Exception) {
@@ -208,7 +211,9 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
     fun pause() { players.values.forEach { it.pause() }; _state.value = _state.value.copy(playing = false, positionMs = players.values.firstOrNull()?.currentPosition ?: _state.value.positionMs) }
     fun stop() { players.values.forEach { it.pause(); it.seekTo(0) }; _state.value = _state.value.copy(playing = false, positionMs = 0L) }
 
-    private fun startSyncLoop() = viewModelScope.launch {
+    private fun startSyncLoop() {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
         while (_state.value.playing && players.isNotEmpty()) {
             val list = players.values.toList()
             val master = list.first()
@@ -218,6 +223,7 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(positionMs = target.coerceAtLeast(0L), durationMs = duration)
             if (duration > 0 && target >= duration) { pause(); break }
             delay(250)
+        }
         }
     }
 
@@ -329,5 +335,5 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { _state.value=_state.value.copy(message="Falha ao exportar $name: ${it.message}") }
     }
 
-    override fun onCleared() { players.values.forEach { it.release() }; players.clear() }
+    override fun onCleared() { syncJob?.cancel(); players.values.forEach { it.release() }; players.clear() }
 }
