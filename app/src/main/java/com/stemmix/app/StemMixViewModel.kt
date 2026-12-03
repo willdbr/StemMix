@@ -50,7 +50,7 @@ class StemMixViewModel(app: Application) : AndroidViewModel(app) {
             val bytes = withContext(Dispatchers.IO) { client.newCall(request).execute().use { response -> if (!response.isSuccessful) error("Servidor respondeu ${response.code}: ${response.body?.string()}"); response.body?.bytes() ?: error("Resposta vazia") } }
             val folder = File(getApplication<Application>().filesDir, "stems").apply { deleteRecursively(); mkdirs() }
             ZipInputStream(bytes.inputStream()).use { zip -> while (true) { val entry = zip.nextEntry ?: break; if (!entry.isDirectory && !entry.name.contains("..")) File(folder, entry.name.substringAfterLast('/')).outputStream().use { zip.copyTo(it) }; zip.closeEntry() } }
-            val names = listOf("vocals" to "Voz", "drums" to "Bateria", "bass" to "Baixo", "other" to "Outros")
+            val names = listOf("vocals" to "Voz", "drums" to "Bateria", "bass" to "Baixo", "guitar" to "Guitarra", "piano" to "Piano/Teclado", "other" to "Outros")
             val stems = names.mapNotNull { (key, label) -> folder.listFiles()?.firstOrNull { it.name.startsWith(key) }?.let { Stem(label, it) } }
             if (stems.isEmpty()) error("O servidor não retornou faixas reconhecidas.")
             players.values.forEach(ExoPlayer::release); players.clear()
