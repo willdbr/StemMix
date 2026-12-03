@@ -7,25 +7,39 @@ plugins {
 android {
     namespace = "com.stemmix.app"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
+
+    defaultConfig {
+        applicationId = "com.stemmix.app"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 2
+        versionName = "2.0"
+        ndk { abiFilters += listOf("arm64-v8a") }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DSDENGINE_JNI=ON",
+                    "-DSDENGINE_JNI_CLASS=com/stemmix/app/NativeEngine",
+                    "-DSDENGINE_TOOLS=OFF"
+                )
+                cppFlags += listOf("-std=c++17")
+            }
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    kotlinOptions { jvmTarget = "17" }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    externalNativeBuild {
+        cmake {
+            path = file("../third_party/demucs-android/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
-
-    defaultConfig {
-        applicationId = "com.stemmix.app"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
-        buildConfigField("String", "DEFAULT_API_URL", "\"http://10.0.2.2:8000\"")
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
