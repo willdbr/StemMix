@@ -44,7 +44,7 @@ class MixerEngine(private val onPosition: (Long, Boolean) -> Unit) {
         stop()
         val parsed = files.map { Wav(it.second, 44100, 2, 44, 0) to it.first }.map { (w, name) ->
             RandomAccessFile(w.file, "r").use { raf ->
-                require(String(ByteArray(4).also(raf::readFully)) == "RIFF") { "WAV inválido: ${w.file.name}" }
+                require(String(ByteArray(4).also { raf.readFully(it) }) == "RIFF") { "WAV inválido: ${w.file.name}" }
                 raf.seek(22); val ch=readU16(raf); val rate=readU32(raf).toInt()
                 raf.seek(34); val bits=readU16(raf)
                 require(bits == 16 && (ch == 1 || ch == 2)) { "Formato WAV não suportado: PCM 16-bit necessário." }
