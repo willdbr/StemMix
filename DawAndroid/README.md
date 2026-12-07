@@ -16,4 +16,4 @@ Sampler (carregar WAV), Piano Roll + sintetizador, Mixer, Playlist, salvar proje
 
 ## Build automático
 
-Cada alteração nesta pasta dispara o workflow `Build DAW Android APK`. O APK de depuração é publicado como artefato do GitHub Actions.
+Cada alteração nesta pasta dispara o workflow `Build DAW Android APK`. O APK de depuração é publicado como artefato do GitHub Actions. O build usa NDK 27.2 e runtime C++ compartilhado para compatibilidade com Oboe.
