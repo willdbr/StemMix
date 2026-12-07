@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.example.daw"
     compileSdk = 34
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.example.daw"
@@ -21,6 +22,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
+                arguments += listOf("-DANDROID_STL=c++_shared")
             }
         }
     }
