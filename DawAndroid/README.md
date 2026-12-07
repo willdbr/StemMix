@@ -13,3 +13,7 @@ Sequenciador de 16 passos com 4 instrumentos sintetizados (bumbo, caixa, chimbal
 
 ## Próximos passos
 Sampler (carregar WAV), Piano Roll + sintetizador, Mixer, Playlist, salvar projeto e exportar WAV.
+
+## Build automático
+
+Cada alteração nesta pasta dispara o workflow `Build DAW Android APK`. O APK de depuração é publicado como artefato do GitHub Actions.
