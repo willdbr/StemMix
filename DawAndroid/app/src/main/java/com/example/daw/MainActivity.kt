@@ -86,7 +86,9 @@ fun DawScreen() {
 
     LaunchedEffect(Unit) {
         NativeAudio.setBpm(bpm)
-        for (i in grid.indices) NativeAudio.setStep(i / STEPS
+        for (i in grid.indices) {
+            NativeAudio.setStep(i / STEPS, i % STEPS, grid[i])
+        }
         while (true) {
             currentStep = NativeAudio.currentStep()
             delay(16)
