@@ -29,7 +29,7 @@ jobs:
           packages: ""
 
       - name: Install Android build tools
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1" "ndk;26.1.10909125"
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
